@@ -5,6 +5,7 @@
   "items": [
     {
       "title": "P1 + P2",
+      "image": "/images/img.jpg",
       "primaryDescription": "Perfect for beginners. Learn ground handling, launch techniques, and your first solo flights in a safe environment.",
       "secondaryDescription": "The building block of becoming a skilled pilot where you will practice and learn all ground handling, safety skills, techniques and theory to get you in the air as well as getting some air time. 3 days of ground training on average, 2 instructional tandem flights and 8 solo.",
       "duration": "8 Days",
@@ -13,17 +14,21 @@
       "level": "Beginner",
       "tag": "Most Popular",
       "featured": true,
+      "applicationForm": "Beginner",
       "schedule": {
         "sessions": [
-          "9th November(Only 2 slots left for 40-52kg and 88-100 kg)",
-          "23rd November",
-          "7th December",
-          "21st December"
+          "23rd November(2 seats available, 75-80kg )",
+          "21st December Only One slot available(110 kg -155 kg)",
+          "2nd October Batch (FULL)",
+          "(FULL)9th Nov (FULL)",
+          "5th January ",
+          "7th Dec (FULL)"
         ]
       }
     },
     {
       "title": "P1 + P2 + P3",
+      "image": "/images/_MG_8778 (2).jpg",
       "primaryDescription": "Perfect for beginners. Learn ground handling, launch techniques, and your first solo flights in a safe environment.",
       "secondaryDescription": "In this course student learns everything needed to be able to fly independently including dealing with emergencies , how to descend quickly, advanced theory of flight and meteorology.",
       "duration": "11 Days",
@@ -32,12 +37,15 @@
       "level": "Beginner",
       "tag": "Most Popular",
       "featured": true,
+      "applicationForm": "Beginner",
       "schedule": {
         "sessions": [
-          "9th November(Only 2 slots left for 40-52kg and 88-100 kg)",
-          "23rd November",
-          "7th December",
-          "21st December"
+          "23rd November(2 seats available, 75-80kg)",
+          "21st December(Only One slot Available for L Size 90-95kg)",
+          "2nd Oct (FULL)",
+          "(FULL)9 Nov (FULL)",
+          "7 December (FULL)",
+          "5 January( Only 2 slots Available in weight range 55-60 and Large 90-95kg)"
         ]
       }
     },
@@ -51,12 +59,14 @@
       "level": "Intermediate",
       "tag": "Skill Builder",
       "featured": false,
+      "applicationForm": "Beginner",
       "schedule": {
         "sessions": [
-          "15th November(Only 2 slots left for 40-52kg and 88-100 kg)",
-          "1st December",
-          "14th December",
-          "28th December"
+          "15th November(FULL)",
+          "1st December(Slot available for XL weight category 90-95)",
+          "14th December(FULL)",
+          "28th December( FULL)",
+          "10 January"
         ]
       }
     },
@@ -70,12 +80,15 @@
       "level": "Beginner",
       "tag": "Best Value",
       "featured": true,
+      "applicationForm": "Beginner",
       "schedule": {
         "sessions": [
-          "9th November(Only 2 slots left for 40-52kg and 88-100 kg)",
-          "23rd November",
-          "7th December",
-          "21st December"
+          "23rd November(75-80kgs two slots available)",
+          "21st December(Only One slot Available for L Size 95-98kg)",
+          "2nd Oct Batch FULL",
+          "9 Nov (FULL)",
+          "(FULL) 7 December ( FULL)",
+          "5 January(Only 2 slots Available in weight range 55-60 and Large 90-95kg)"
         ]
       }
     },
@@ -89,16 +102,11 @@
       "level": "Advanced",
       "tag": "Safety Focus",
       "featured": false,
-      "schedule": {
-        "sessions": [
-          "28th Sept - 2nd Oct",
-          "17th Oct - 20th Oct"
-        ]
-      }
+      "applicationForm": "Pilot"
     },
     {
       "title": "Paramotoring Course",
-      "image": "/images/paramotor-lessons.jpg",
+      "image": "/images/WhatsApp Image 2025-05-19 at 10.33.40 AM (2).jpeg",
       "primaryDescription": "Pilots must have completed P3 to learn paramotoring",
       "secondaryDescription": "Paramotor training involves learning to fly powered paragliders, covering ground handling, flight theory, Training is highly recommended for safety and covers equipment familiarization, pre-flight checks, and emergency procedures.",
       "duration": "6 Days",
@@ -106,7 +114,8 @@
       "cost": "₹50,000",
       "level": "Advanced",
       "tag": "Powered Flight",
-      "featured": false
+      "featured": false,
+      "applicationForm": "Beginner"
     },
     {
       "title": "XC Cross-Country",
@@ -118,6 +127,7 @@
       "level": "Advanced",
       "tag": "Adventure",
       "featured": true,
+      "applicationForm": "Pilot",
       "schedule": {
         "sessions": [
           "22nd to 8th November"
