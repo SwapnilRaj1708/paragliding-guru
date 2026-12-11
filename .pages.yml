@@ -279,6 +279,15 @@ content:
           - name: featured
             label: Featured Course
             type: boolean
+          - name: applicationForm
+            label: Application Form
+            type: select
+            default: Beginner
+            description: "Which form opens when someone clicks Apply Now. Beginner: personal details, fitness and motivation questions. Pilot: flying experience questions (hours, wing, IPPI level, previous courses) with optional flight log uploads. Use Pilot for courses that need prior flying experience, such as XC and SIV."
+            options:
+              values:
+                - Beginner
+                - Pilot
           - name: schedule
             label: Schedule
             type: object

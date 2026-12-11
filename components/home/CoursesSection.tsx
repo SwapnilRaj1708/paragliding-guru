@@ -6,6 +6,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import EventIcon from "@mui/icons-material/Event";
 import LocationOnIcon from "@mui/icons-material/LocationOn";
 import SendIcon from "@mui/icons-material/Send";
+import UploadFileIcon from "@mui/icons-material/UploadFile";
 import {
 	Alert,
 	Box,
@@ -29,8 +30,31 @@ import {
 	useTheme,
 } from "@mui/material";
 import { useState } from "react";
-import { Controller, type SubmitHandler, useForm } from "react-hook-form";
+import {
+	type Control,
+	Controller,
+	type SubmitHandler,
+	type UseFormClearErrors,
+	useForm,
+} from "react-hook-form";
 import coursesContent from "@/content/courses.json";
+import {
+	FLIGHT_LOG_ACCEPT,
+	FLIGHT_LOG_MAX_FILES,
+	FLIGHT_LOG_MAX_TOTAL_BYTES,
+	formatFileSize,
+	validateFlightLogs,
+} from "@/lib/flightLogs";
+import {
+	type ApplicationFormType,
+	emptyPilotFields,
+	ippiLevels,
+	type PilotFields,
+	pilotFieldLabels,
+	toApplicationFormType,
+	validatePilotFields,
+	wingCertifications,
+} from "@/lib/pilotApplication";
 import { assets } from "./assets";
 
 type CourseSchedule = {
@@ -50,6 +74,8 @@ type Course = {
 	featured?: boolean;
 	image?: string;
 	schedule?: CourseSchedule;
+	/** "Pilot" shows the flying-experience form (set per course in Pages CMS). */
+	applicationForm?: string;
 };
 
 /** Falls back to the shared course visual when no image is set in the CMS. */
@@ -77,7 +103,8 @@ const dialogSelectMenuProps = {
 	disableScrollLock: true,
 } as const;
 
-type ApplicationForm = {
+/** Asked on every application form. */
+type CommonFields = {
 	fullName: string;
 	dob: string;
 	email: string;
@@ -85,6 +112,10 @@ type ApplicationForm = {
 	nationality: string;
 	weight: string;
 	batch: string;
+};
+
+/** Asked only on the beginner form. */
+type BeginnerFields = {
 	education: string;
 	fitnessLevel: string;
 	sportsHistory: string;
@@ -92,6 +123,27 @@ type ApplicationForm = {
 	fearHandling: string;
 	motivation: string;
 };
+
+type ApplicationForm = CommonFields & BeginnerFields & PilotFields;
+
+const commonFieldNames: (keyof CommonFields)[] = [
+	"fullName",
+	"dob",
+	"email",
+	"phone",
+	"nationality",
+	"weight",
+	"batch",
+];
+const beginnerFieldNames: (keyof BeginnerFields)[] = [
+	"education",
+	"fitnessLevel",
+	"sportsHistory",
+	"coordinationActivities",
+	"fearHandling",
+	"motivation",
+];
+const pilotFieldNames = Object.keys(pilotFieldLabels) as (keyof PilotFields)[];
 
 const emptyForm: ApplicationForm = {
 	fullName: "",
@@ -107,13 +159,29 @@ const emptyForm: ApplicationForm = {
 	coordinationActivities: "",
 	fearHandling: "",
 	motivation: "",
+	...emptyPilotFields,
 };
+
+/** Only the fields that belong to this form type are sent to the server. */
+function pickApplicationFields(
+	form: ApplicationForm,
+	formType: ApplicationFormType,
+): Partial<ApplicationForm> {
+	const names = [
+		...commonFieldNames,
+		...(formType === "Pilot" ? pilotFieldNames : beginnerFieldNames),
+	];
+	return Object.fromEntries(names.map((name) => [name, form[name]]));
+}
 
 type FormErrors = Partial<Record<keyof ApplicationForm, string>>;
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function validateApplicationForm(form: ApplicationForm): FormErrors {
+function validateApplicationForm(
+	form: ApplicationForm,
+	formType: ApplicationFormType,
+): FormErrors {
 	const errors: FormErrors = {};
 
 	const fullName = form.fullName.trim();
@@ -196,6 +264,10 @@ function validateApplicationForm(form: ApplicationForm): FormErrors {
 
 	if (!form.batch.trim()) {
 		errors.batch = "Please select which batch you are applying for.";
+	}
+
+	if (formType === "Pilot") {
+		return { ...errors, ...validatePilotFields(form) };
 	}
 
 	const education = form.education.trim();
@@ -767,6 +839,339 @@ function CourseDetailsDialog({
 	);
 }
 
+type FieldControlProps = {
+	control: Control<ApplicationForm>;
+	clearErrors: UseFormClearErrors<ApplicationForm>;
+};
+
+function ApplicationTextField({
+	name,
+	control,
+	clearErrors,
+	helperText,
+	placeholder,
+	multiline = false,
+	rows,
+	numeric = false,
+}: FieldControlProps & {
+	name: keyof PilotFields;
+	helperText?: string;
+	placeholder?: string;
+	multiline?: boolean;
+	rows?: number;
+	numeric?: boolean;
+}) {
+	return (
+		<Controller
+			name={name}
+			control={control}
+			render={({ field, fieldState }) => (
+				<TextField
+					label={pilotFieldLabels[name]}
+					placeholder={placeholder}
+					fullWidth
+					required
+					multiline={multiline}
+					rows={rows}
+					type={numeric ? "number" : "text"}
+					slotProps={
+						numeric
+							? { htmlInput: { min: 0, step: "any", inputMode: "decimal" } }
+							: undefined
+					}
+					value={field.value}
+					onChange={(e) => {
+						field.onChange(e);
+						clearErrors(name);
+					}}
+					onBlur={field.onBlur}
+					name={field.name}
+					inputRef={field.ref}
+					error={Boolean(fieldState.error)}
+					helperText={fieldState.error?.message ?? helperText}
+				/>
+			)}
+		/>
+	);
+}
+
+function ApplicationSelectField({
+	name,
+	control,
+	clearErrors,
+	options,
+	placeholder,
+}: FieldControlProps & {
+	name: keyof PilotFields;
+	options: string[];
+	placeholder: string;
+}) {
+	const labelId = `apply-course-${name}-label`;
+	return (
+		<Controller
+			name={name}
+			control={control}
+			render={({ field, fieldState }) => (
+				<FormControl
+					fullWidth
+					required
+					error={Boolean(fieldState.error)}
+					variant="outlined"
+				>
+					<InputLabel id={labelId} shrink>
+						{pilotFieldLabels[name]}
+					</InputLabel>
+					<Select
+						labelId={labelId}
+						id={`apply-course-${name}`}
+						label={pilotFieldLabels[name]}
+						value={field.value}
+						onChange={(e: SelectChangeEvent<string>) => {
+							field.onChange(e.target.value);
+							clearErrors(name);
+						}}
+						onBlur={field.onBlur}
+						name={field.name}
+						inputRef={field.ref}
+						displayEmpty
+						renderValue={(selected) =>
+							selected ? (
+								selected
+							) : (
+								<Typography component="span" sx={{ color: "text.secondary" }}>
+									{placeholder}
+								</Typography>
+							)
+						}
+						MenuProps={{ ...dialogSelectMenuProps }}
+					>
+						{options.map((option) => (
+							<MenuItem key={option} value={option}>
+								{option}
+							</MenuItem>
+						))}
+					</Select>
+					{fieldState.error && (
+						<FormHelperText>{fieldState.error.message}</FormHelperText>
+					)}
+				</FormControl>
+			)}
+		/>
+	);
+}
+
+/** Optional flight-log picker (IGC / GPX / KML / KMZ / CSV). */
+function FlightLogUpload({
+	files,
+	onChange,
+	disabled,
+}: {
+	files: File[];
+	onChange: (files: File[]) => void;
+	disabled?: boolean;
+}) {
+	const [error, setError] = useState<string | null>(null);
+
+	const handleSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+		const picked = Array.from(event.target.files ?? []);
+		// Allow choosing the same file again after removing it.
+		event.target.value = "";
+		if (picked.length === 0) return;
+
+		const isDuplicate = (file: File) =>
+			files.some((f) => f.name === file.name && f.size === file.size);
+		const next = [...files, ...picked.filter((file) => !isDuplicate(file))];
+		const problem = validateFlightLogs(next);
+		if (problem) {
+			setError(problem);
+			return;
+		}
+		setError(null);
+		onChange(next);
+	};
+
+	return (
+		<Box>
+			<Typography sx={{ fontWeight: 600, color: "#1A1D21", mb: 0.5 }}>
+				Flight logs (optional)
+			</Typography>
+			<Typography sx={{ fontSize: 14, color: "#5A6370", mb: 1.5 }}>
+				Attach up to {FLIGHT_LOG_MAX_FILES} tracklogs: IGC, GPX, KML, KMZ or
+				CSV, {formatFileSize(FLIGHT_LOG_MAX_TOTAL_BYTES)} in total.
+			</Typography>
+			<Stack
+				direction="row"
+				spacing={1}
+				useFlexGap
+				sx={{ flexWrap: "wrap", alignItems: "center" }}
+			>
+				<Button
+					component="label"
+					variant="outlined"
+					startIcon={<UploadFileIcon />}
+					disabled={disabled || files.length >= FLIGHT_LOG_MAX_FILES}
+					sx={{ textTransform: "none" }}
+				>
+					Choose files
+					<input
+						hidden
+						type="file"
+						multiple
+						accept={FLIGHT_LOG_ACCEPT}
+						onChange={handleSelect}
+						aria-label="Choose flight log files"
+					/>
+				</Button>
+				{files.map((file) => (
+					<Chip
+						key={`${file.name}-${file.size}`}
+						label={`${file.name} (${formatFileSize(file.size)})`}
+						onDelete={
+							disabled
+								? undefined
+								: () => {
+										setError(null);
+										onChange(files.filter((f) => f !== file));
+									}
+						}
+						sx={{ maxWidth: "100%" }}
+					/>
+				))}
+			</Stack>
+			{error && (
+				<FormHelperText error sx={{ mt: 1 }}>
+					{error}
+				</FormHelperText>
+			)}
+		</Box>
+	);
+}
+
+/** Flying-experience questions for courses that use the "Pilot" form (XC, SIV). */
+function PilotApplicationFields({
+	flightLogs,
+	onFlightLogsChange,
+	submitting,
+	...props
+}: FieldControlProps & {
+	flightLogs: File[];
+	onFlightLogsChange: (files: File[]) => void;
+	submitting: boolean;
+}) {
+	return (
+		<>
+			<Grid size={{ xs: 12 }}>
+				<Typography
+					sx={{
+						mt: 1,
+						pt: 2,
+						borderTop: "1px solid #E2E8F0",
+						fontSize: 13,
+						fontWeight: 700,
+						letterSpacing: "0.08em",
+						textTransform: "uppercase",
+						color: "#0D5C8F",
+					}}
+				>
+					Flying experience
+				</Typography>
+			</Grid>
+			<Grid size={{ xs: 12, sm: 4 }}>
+				<ApplicationTextField {...props} name="totalHours" numeric />
+			</Grid>
+			<Grid size={{ xs: 12, sm: 4 }}>
+				<ApplicationTextField
+					{...props}
+					name="thermalHours"
+					numeric
+					helperText="Enter 0 if none."
+				/>
+			</Grid>
+			<Grid size={{ xs: 12, sm: 4 }}>
+				<ApplicationTextField
+					{...props}
+					name="dynamicHours"
+					numeric
+					helperText="Enter 0 if none."
+				/>
+			</Grid>
+			<Grid size={{ xs: 12 }}>
+				<ApplicationTextField
+					{...props}
+					name="sitesFlown"
+					multiline
+					rows={2}
+					placeholder="e.g. Bir Billing, Kamshet, Sangla"
+				/>
+			</Grid>
+			<Grid size={{ xs: 12, sm: 6 }}>
+				<ApplicationTextField
+					{...props}
+					name="wingModel"
+					placeholder="e.g. Ozone Rush 6"
+				/>
+			</Grid>
+			<Grid size={{ xs: 12, sm: 6 }}>
+				<ApplicationSelectField
+					{...props}
+					name="wingCertification"
+					options={wingCertifications}
+					placeholder="Select certification"
+				/>
+			</Grid>
+			<Grid size={{ xs: 12 }}>
+				<ApplicationTextField
+					{...props}
+					name="equipment"
+					placeholder="e.g. Advance Lightness 3 harness, front-mounted reserve, XC vario"
+				/>
+			</Grid>
+			<Grid size={{ xs: 12, sm: 6 }}>
+				<ApplicationSelectField
+					{...props}
+					name="ippiLevel"
+					options={ippiLevels}
+					placeholder="Select IPPI level"
+				/>
+			</Grid>
+			<Grid size={{ xs: 12, sm: 6 }}>
+				<ApplicationTextField
+					{...props}
+					name="license"
+					placeholder="e.g. ACI national license"
+					helperText='Write "None" if you don’t hold one.'
+				/>
+			</Grid>
+			<Grid size={{ xs: 12 }}>
+				<ApplicationTextField
+					{...props}
+					name="previousCourses"
+					multiline
+					rows={2}
+					placeholder="e.g. P1+P2, ABC Paragliding School, 2023"
+					helperText='Course, school and year. Write "None" if not applicable.'
+				/>
+			</Grid>
+			<Grid size={{ xs: 12 }}>
+				<FlightLogUpload
+					files={flightLogs}
+					onChange={onFlightLogsChange}
+					disabled={submitting}
+				/>
+			</Grid>
+			<Grid size={{ xs: 12 }}>
+				<ApplicationTextField
+					{...props}
+					name="goals"
+					multiline
+					rows={3}
+					helperText="Please write at least 15 characters."
+				/>
+			</Grid>
+		</>
+	);
+}
+
 function ApplyCourseDialog({
 	course,
 	open,
@@ -787,15 +1192,18 @@ function ApplyCourseDialog({
 	const [submitted, setSubmitted] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
+	const [flightLogs, setFlightLogs] = useState<File[]>([]);
 
 	if (!course) return null;
 
 	const batchOptions = course.schedule?.sessions ?? [];
+	const formType = toApplicationFormType(course.applicationForm);
+	const isPilotForm = formType === "Pilot";
 
 	const onSubmit: SubmitHandler<ApplicationForm> = async (data) => {
 		if (submitting) return;
 
-		const validationErrors = validateApplicationForm(data);
+		const validationErrors = validateApplicationForm(data, formType);
 		const invalidKeys = Object.keys(
 			validationErrors,
 		) as (keyof ApplicationForm)[];
@@ -812,20 +1220,36 @@ function ApplyCourseDialog({
 		setSubmitting(true);
 		setErrorMessage(null);
 
+		const payload = {
+			course: {
+				title: course.title,
+				duration: course.duration,
+				venue: course.venue,
+				cost: course.cost,
+			},
+			formType,
+			application: pickApplicationFields(data, formType),
+		};
+
 		try {
-			const response = await fetch("/api/apply-course", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					course: {
-						title: course.title,
-						duration: course.duration,
-						venue: course.venue,
-						cost: course.cost,
-					},
-					application: data,
-				}),
-			});
+			let requestInit: RequestInit;
+			if (isPilotForm) {
+				// Pilot forms can carry flight-log files, so they go as multipart form data.
+				const formData = new FormData();
+				formData.append("payload", JSON.stringify(payload));
+				for (const file of flightLogs) {
+					formData.append("flightLogs", file, file.name);
+				}
+				requestInit = { method: "POST", body: formData };
+			} else {
+				requestInit = {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(payload),
+				};
+			}
+
+			const response = await fetch("/api/apply-course", requestInit);
 
 			const parsed = (await response.json().catch(() => ({}))) as {
 				ok?: boolean;
@@ -855,6 +1279,7 @@ function ApplyCourseDialog({
 		setSubmitted(false);
 		setSubmitting(false);
 		setErrorMessage(null);
+		setFlightLogs([]);
 		onClose();
 	};
 
@@ -863,6 +1288,7 @@ function ApplyCourseDialog({
 		setSubmitted(false);
 		setSubmitting(false);
 		setErrorMessage(null);
+		setFlightLogs([]);
 		onBack();
 	};
 
@@ -1182,231 +1608,243 @@ function ApplyCourseDialog({
 									/>
 								</Grid>
 
-								<Grid size={{ xs: 12, sm: 6 }}>
-									<Controller
-										name="education"
+								{isPilotForm ? (
+									<PilotApplicationFields
 										control={control}
-										render={({ field, fieldState }) => (
-											<TextField
-												label="Education"
-												placeholder="e.g. B.Tech (CSE), BA, etc."
-												fullWidth
-												required
-												value={field.value}
-												onChange={(e) => {
-													field.onChange(e);
-													clearErrors("education");
-												}}
-												onBlur={field.onBlur}
-												name={field.name}
-												inputRef={field.ref}
-												error={Boolean(fieldState.error)}
-												helperText={fieldState.error?.message}
-											/>
-										)}
+										clearErrors={clearErrors}
+										flightLogs={flightLogs}
+										onFlightLogsChange={setFlightLogs}
+										submitting={submitting}
 									/>
-								</Grid>
-								<Grid size={{ xs: 12, sm: 6 }}>
-									<Controller
-										name="fitnessLevel"
-										control={control}
-										render={({ field, fieldState }) => (
-											<FormControl
-												fullWidth
-												required
-												error={Boolean(fieldState.error)}
-												variant="outlined"
-											>
-												<InputLabel id="apply-course-fitness-label" shrink>
-													Fitness Level
-												</InputLabel>
-												<Select
-													labelId="apply-course-fitness-label"
-													id="apply-course-fitness"
-													label="Fitness Level"
-													value={field.value}
-													onChange={(e: SelectChangeEvent<string>) => {
-														field.onChange(e.target.value);
-														clearErrors("fitnessLevel");
-													}}
-													onBlur={field.onBlur}
-													name={field.name}
-													inputRef={field.ref}
-													displayEmpty
-													renderValue={(selected) => {
-														if (!selected) {
-															return (
-																<Typography
-																	component="span"
-																	sx={{ color: "text.secondary" }}
-																>
-																	Select fitness level
-																</Typography>
-															);
-														}
-														return selected;
-													}}
-													MenuProps={{ ...dialogSelectMenuProps }}
-												>
-													{fitnessLevels.map((level) => (
-														<MenuItem key={level} value={level}>
-															{level}
-														</MenuItem>
-													))}
-												</Select>
-												{fieldState.error && (
-													<FormHelperText>
-														{fieldState.error.message}
-													</FormHelperText>
+								) : (
+									<>
+										<Grid size={{ xs: 12, sm: 6 }}>
+											<Controller
+												name="education"
+												control={control}
+												render={({ field, fieldState }) => (
+													<TextField
+														label="Education"
+														placeholder="e.g. B.Tech (CSE), BA, etc."
+														fullWidth
+														required
+														value={field.value}
+														onChange={(e) => {
+															field.onChange(e);
+															clearErrors("education");
+														}}
+														onBlur={field.onBlur}
+														name={field.name}
+														inputRef={field.ref}
+														error={Boolean(fieldState.error)}
+														helperText={fieldState.error?.message}
+													/>
 												)}
-											</FormControl>
-										)}
-									/>
-								</Grid>
-
-								<Grid size={{ xs: 12 }}>
-									<Controller
-										name="sportsHistory"
-										control={control}
-										render={({ field, fieldState }) => (
-											<TextField
-												label="Sports or adventure sports played in the past"
-												fullWidth
-												required
-												multiline
-												rows={2}
-												value={field.value}
-												onChange={(e) => {
-													field.onChange(e);
-													clearErrors("sportsHistory");
-												}}
-												onBlur={field.onBlur}
-												name={field.name}
-												inputRef={field.ref}
-												error={Boolean(fieldState.error)}
-												helperText={
-													fieldState.error?.message ??
-													'Use at least 5 characters; use "None" if applicable.'
-												}
 											/>
-										)}
-									/>
-								</Grid>
-								<Grid size={{ xs: 12 }}>
-									<Controller
-										name="coordinationActivities"
-										control={control}
-										render={({ field, fieldState }) => (
-											<TextField
-												label="Activities that include coordination (Dance, Yoga, Pilates, etc.)"
-												fullWidth
-												required
-												multiline
-												rows={2}
-												value={field.value}
-												onChange={(e) => {
-													field.onChange(e);
-													clearErrors("coordinationActivities");
-												}}
-												onBlur={field.onBlur}
-												name={field.name}
-												inputRef={field.ref}
-												error={Boolean(fieldState.error)}
-												helperText={
-													fieldState.error?.message ??
-													'Use at least 5 characters; use "None" if not applicable.'
-												}
-											/>
-										)}
-									/>
-								</Grid>
-
-								<Grid size={{ xs: 12 }}>
-									<Controller
-										name="fearHandling"
-										control={control}
-										render={({ field, fieldState }) => (
-											<FormControl
-												fullWidth
-												required
-												error={Boolean(fieldState.error)}
-												variant="outlined"
-											>
-												<InputLabel id="apply-course-fear-label" shrink>
-													How well do you think you handle fear?
-												</InputLabel>
-												<Select
-													labelId="apply-course-fear-label"
-													id="apply-course-fear"
-													label="How well do you think you handle fear?"
-													value={field.value}
-													onChange={(e: SelectChangeEvent<string>) => {
-														field.onChange(e.target.value);
-														clearErrors("fearHandling");
-													}}
-													onBlur={field.onBlur}
-													name={field.name}
-													inputRef={field.ref}
-													displayEmpty
-													renderValue={(selected) => {
-														if (!selected) {
-															return (
-																<Typography
-																	component="span"
-																	sx={{ color: "text.secondary" }}
-																>
-																	Select an option
-																</Typography>
-															);
-														}
-														return selected;
-													}}
-													MenuProps={{ ...dialogSelectMenuProps }}
-												>
-													{fearHandlingOptions.map((option) => (
-														<MenuItem key={option} value={option}>
-															{option}
-														</MenuItem>
-													))}
-												</Select>
-												{fieldState.error && (
-													<FormHelperText>
-														{fieldState.error.message}
-													</FormHelperText>
+										</Grid>
+										<Grid size={{ xs: 12, sm: 6 }}>
+											<Controller
+												name="fitnessLevel"
+												control={control}
+												render={({ field, fieldState }) => (
+													<FormControl
+														fullWidth
+														required
+														error={Boolean(fieldState.error)}
+														variant="outlined"
+													>
+														<InputLabel id="apply-course-fitness-label" shrink>
+															Fitness Level
+														</InputLabel>
+														<Select
+															labelId="apply-course-fitness-label"
+															id="apply-course-fitness"
+															label="Fitness Level"
+															value={field.value}
+															onChange={(e: SelectChangeEvent<string>) => {
+																field.onChange(e.target.value);
+																clearErrors("fitnessLevel");
+															}}
+															onBlur={field.onBlur}
+															name={field.name}
+															inputRef={field.ref}
+															displayEmpty
+															renderValue={(selected) => {
+																if (!selected) {
+																	return (
+																		<Typography
+																			component="span"
+																			sx={{ color: "text.secondary" }}
+																		>
+																			Select fitness level
+																		</Typography>
+																	);
+																}
+																return selected;
+															}}
+															MenuProps={{ ...dialogSelectMenuProps }}
+														>
+															{fitnessLevels.map((level) => (
+																<MenuItem key={level} value={level}>
+																	{level}
+																</MenuItem>
+															))}
+														</Select>
+														{fieldState.error && (
+															<FormHelperText>
+																{fieldState.error.message}
+															</FormHelperText>
+														)}
+													</FormControl>
 												)}
-											</FormControl>
-										)}
-									/>
-								</Grid>
-
-								<Grid size={{ xs: 12 }}>
-									<Controller
-										name="motivation"
-										control={control}
-										render={({ field, fieldState }) => (
-											<TextField
-												label="Motivation for getting into paragliding"
-												fullWidth
-												multiline
-												rows={3}
-												required
-												value={field.value}
-												onChange={(e) => {
-													field.onChange(e);
-													clearErrors("motivation");
-												}}
-												onBlur={field.onBlur}
-												name={field.name}
-												inputRef={field.ref}
-												error={Boolean(fieldState.error)}
-												helperText={
-													fieldState.error?.message ??
-													"Please write at least 15 characters."
-												}
 											/>
-										)}
-									/>
-								</Grid>
+										</Grid>
+
+										<Grid size={{ xs: 12 }}>
+											<Controller
+												name="sportsHistory"
+												control={control}
+												render={({ field, fieldState }) => (
+													<TextField
+														label="Sports or adventure sports played in the past"
+														fullWidth
+														required
+														multiline
+														rows={2}
+														value={field.value}
+														onChange={(e) => {
+															field.onChange(e);
+															clearErrors("sportsHistory");
+														}}
+														onBlur={field.onBlur}
+														name={field.name}
+														inputRef={field.ref}
+														error={Boolean(fieldState.error)}
+														helperText={
+															fieldState.error?.message ??
+															'Use at least 5 characters; use "None" if applicable.'
+														}
+													/>
+												)}
+											/>
+										</Grid>
+										<Grid size={{ xs: 12 }}>
+											<Controller
+												name="coordinationActivities"
+												control={control}
+												render={({ field, fieldState }) => (
+													<TextField
+														label="Activities that include coordination (Dance, Yoga, Pilates, etc.)"
+														fullWidth
+														required
+														multiline
+														rows={2}
+														value={field.value}
+														onChange={(e) => {
+															field.onChange(e);
+															clearErrors("coordinationActivities");
+														}}
+														onBlur={field.onBlur}
+														name={field.name}
+														inputRef={field.ref}
+														error={Boolean(fieldState.error)}
+														helperText={
+															fieldState.error?.message ??
+															'Use at least 5 characters; use "None" if not applicable.'
+														}
+													/>
+												)}
+											/>
+										</Grid>
+
+										<Grid size={{ xs: 12 }}>
+											<Controller
+												name="fearHandling"
+												control={control}
+												render={({ field, fieldState }) => (
+													<FormControl
+														fullWidth
+														required
+														error={Boolean(fieldState.error)}
+														variant="outlined"
+													>
+														<InputLabel id="apply-course-fear-label" shrink>
+															How well do you think you handle fear?
+														</InputLabel>
+														<Select
+															labelId="apply-course-fear-label"
+															id="apply-course-fear"
+															label="How well do you think you handle fear?"
+															value={field.value}
+															onChange={(e: SelectChangeEvent<string>) => {
+																field.onChange(e.target.value);
+																clearErrors("fearHandling");
+															}}
+															onBlur={field.onBlur}
+															name={field.name}
+															inputRef={field.ref}
+															displayEmpty
+															renderValue={(selected) => {
+																if (!selected) {
+																	return (
+																		<Typography
+																			component="span"
+																			sx={{ color: "text.secondary" }}
+																		>
+																			Select an option
+																		</Typography>
+																	);
+																}
+																return selected;
+															}}
+															MenuProps={{ ...dialogSelectMenuProps }}
+														>
+															{fearHandlingOptions.map((option) => (
+																<MenuItem key={option} value={option}>
+																	{option}
+																</MenuItem>
+															))}
+														</Select>
+														{fieldState.error && (
+															<FormHelperText>
+																{fieldState.error.message}
+															</FormHelperText>
+														)}
+													</FormControl>
+												)}
+											/>
+										</Grid>
+
+										<Grid size={{ xs: 12 }}>
+											<Controller
+												name="motivation"
+												control={control}
+												render={({ field, fieldState }) => (
+													<TextField
+														label="Motivation for getting into paragliding"
+														fullWidth
+														multiline
+														rows={3}
+														required
+														value={field.value}
+														onChange={(e) => {
+															field.onChange(e);
+															clearErrors("motivation");
+														}}
+														onBlur={field.onBlur}
+														name={field.name}
+														inputRef={field.ref}
+														error={Boolean(fieldState.error)}
+														helperText={
+															fieldState.error?.message ??
+															"Please write at least 15 characters."
+														}
+													/>
+												)}
+											/>
+										</Grid>
+									</>
+								)}
 							</Grid>
 
 							{errorMessage && (
